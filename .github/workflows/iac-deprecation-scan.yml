@@ -1,0 +1,27 @@
+
+name: IaC Deprecation Scanner - Access Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-access:
+    name: Test Runner and Azure Repository Access
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout scanner repository
+        uses: actions/checkout@v4
+
+      - name: Checkout public Azure repository
+        uses: actions/checkout@v4
+        with:
+          repository: sassoftware/viya4-iac-azure
+          ref: main
+          path: target-repo
+
+      - name: Verify Azure repository checkout
+        run: |
+          echo "Successfully accessed Azure repository!"
+          echo "Repository contents:"
+          ls -la target-repo
