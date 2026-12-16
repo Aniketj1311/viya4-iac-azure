@@ -1,5 +1,5 @@
 
-name: IaC Deprecation Scanner - Access Test
+name: IaC Deprecation Scanner
 
 on:
   push:
@@ -7,24 +7,48 @@ on:
       - feature/iac-deprecation-workflow
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  test-access:
-    name: Test Runner and Azure Repository Access
+  deprecation-scan:
+    name: Run IaC Deprecation Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
+      # 1. Checkout your fork containing the scanner
       - name: Checkout scanner repository
         uses: actions/checkout@v4
 
-      - name: Checkout public Azure repository
+      # 2. Checkout the original SAS Azure repository
+      - name: Checkout Azure repository
         uses: actions/checkout@v4
         with:
           repository: sassoftware/viya4-iac-azure
           ref: main
           path: target-repo
 
-      - name: Verify Azure repository checkout
+      # 3. Set up Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 4. Run the integrated scanner
+      - name: Run IaC Deprecation Scanner
         run: |
-          echo "Successfully accessed Azure repository!"
-          echo "Repository contents:"
-          ls -la target-repo
+          python .github/tools/iac-scanner/run_full_scan.py target-repo
+
+      # 5. Upload generated reports
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iac-deprecation-reports
+          path: |
+            target-repo/iac-deprecation-report.html
+            target-repo/iac-deprecation-report.json
+            target-repo/deprecation-report.json
+          if-no-files-found: warn
+          retention-days: 30
