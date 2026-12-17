@@ -5,7 +5,14 @@ on:
   push:
     branches:
       - feature/iac-deprecation-workflow
+
   workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Branch of the SAS Azure repository to scan'
+        required: true
+        default: 'main'
+        type: string
 
 permissions:
   contents: read
@@ -21,12 +28,12 @@ jobs:
       - name: Checkout scanner repository
         uses: actions/checkout@v4
 
-      # 2. Checkout original SAS Azure repository
+      # 2. Checkout selected branch of original SAS Azure repository
       - name: Checkout Azure repository
         uses: actions/checkout@v4
         with:
           repository: sassoftware/viya4-iac-azure
-          ref: main
+          ref: ${{ inputs.target_branch || 'main' }}
           path: target-repo
 
       # 3. Set up Python
