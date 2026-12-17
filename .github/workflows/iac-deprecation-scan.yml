@@ -1,0 +1,66 @@
+
+name: IaC Deprecation Scanner
+
+on:
+  push:
+    branches:
+      - feature/iac-deprecation-workflow
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deprecation-scan:
+    name: Run IaC Deprecation Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # 1. Checkout scanner repository
+      - name: Checkout scanner repository
+        uses: actions/checkout@v4
+
+      # 2. Checkout original SAS Azure repository
+      - name: Checkout Azure repository
+        uses: actions/checkout@v4
+        with:
+          repository: sassoftware/viya4-iac-azure
+          ref: main
+          path: target-repo
+
+      # 3. Set up Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 4. Run integrated scanner
+      - name: Run IaC Deprecation Scanner
+        run: |
+          python .github/tools/iac-scanner/run_full_scan.py target-repo
+
+      # 5. Install GitHub Copilot CLI
+      - name: Install GitHub Copilot CLI
+        run: npm install -g @github/copilot
+
+      # 6. Generate AI summary
+      - name: Generate AI Summary
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          copilot -p "Read target-repo/iac-deprecation-report.json and .github/tools/iac-scanner/prompts/ai_summary_prompt.md. Follow the prompt instructions and generate target-repo/iac-ai-summary.md. Do not modify any other files." -s --allow-tool='write(target-repo/iac-ai-summary.md)'
+
+      # 7. Upload all reports
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iac-deprecation-reports
+          path: |
+            target-repo/iac-deprecation-report.html
+            target-repo/iac-deprecation-report.json
+            target-repo/deprecation-report.json
+            target-repo/iac-ai-summary.md
+          if-no-files-found: warn
+          retention-days: 30
