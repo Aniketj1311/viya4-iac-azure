@@ -40,7 +40,18 @@ jobs:
         run: |
           python .github/tools/iac-scanner/run_full_scan.py target-repo
 
-      # 5. Upload generated reports
+      # 5. Install GitHub Copilot CLI
+      - name: Install GitHub Copilot CLI
+        run: npm install -g @github/copilot
+
+      # 6. Test Copilot authentication
+      - name: Test Copilot authentication
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          copilot -p "Reply with exactly: GitHub Actions Copilot authentication successful" -s
+
+      # 7. Upload generated reports
       - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@v4
