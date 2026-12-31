@@ -1,4 +1,3 @@
-
 name: IaC Deprecation Scanner
 
 on:
@@ -13,6 +12,11 @@ on:
         required: true
         default: 'main'
         type: string
+      tfvars_path:
+        description: 'Optional deployment .tfvars to check, as a path inside the scanned branch (e.g. examples/sample-input.tfvars)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -21,53 +25,100 @@ jobs:
   deprecation-scan:
     name: Run IaC Deprecation Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      TARGET_REPOSITORY: sassoftware/viya4-iac-azure
+      TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+      TFVARS_PATH: ${{ inputs.tfvars_path || '' }}
 
     steps:
-      # 1. Checkout scanner repository
+      # 1. Checkout scanner repository (provides .github/tools)
       - name: Checkout scanner repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      # 2. Checkout selected branch of original SAS Azure repository
+      # 2. Checkout selected branch of the SAS Azure repository (the code being scanned)
       - name: Checkout Azure repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          repository: sassoftware/viya4-iac-azure
-          ref: ${{ inputs.target_branch || 'main' }}
+          repository: ${{ env.TARGET_REPOSITORY }}
+          ref: ${{ env.TARGET_BRANCH }}
           path: target-repo
 
-      # 3. Set up Python
+      # 3. Tooling: Python (scanner), Terraform (validate), Pluto (Kubernetes APIs)
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      # 4. Run integrated scanner
-      - name: Run IaC Deprecation Scanner
-        run: |
-          python .github/tools/iac-scanner/run_full_scan.py target-repo
+      - name: Set up Terraform (latest)
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
 
-      # 5. Install GitHub Copilot CLI
+      - name: Install Pluto (latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pluto"
+          gh release download --repo FairwindsOps/pluto --pattern '*_linux_amd64.tar.gz' --dir "$RUNNER_TEMP/pluto"
+          tar -xzf "$RUNNER_TEMP"/pluto/*_linux_amd64.tar.gz -C "$RUNNER_TEMP/pluto"
+          echo "$RUNNER_TEMP/pluto" >> "$GITHUB_PATH"
+
+      # 4. Resolve the optional tfvars input inside the scanned branch
+      - name: Resolve tfvars input
+        id: tfvars
+        run: |
+          if [ -z "$TFVARS_PATH" ]; then
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "No tfvars input; checking repository defaults only."
+          elif [ -f "$GITHUB_WORKSPACE/target-repo/$TFVARS_PATH" ]; then
+            echo "path=$GITHUB_WORKSPACE/target-repo/$TFVARS_PATH" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::tfvars file '$TFVARS_PATH' not found in $TARGET_REPOSITORY@$TARGET_BRANCH"
+            exit 1
+          fi
+
+      # 5. Run integrated scanner (writes reports into target-repo/)
+      - name: Run IaC Deprecation Scanner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TFVARS_RESOLVED: ${{ steps.tfvars.outputs.path }}
+        run: |
+          python .github/tools/iac-scanner/run_full_scan.py target-repo \
+            --ref "$TARGET_BRANCH" \
+            --tfvars "$TFVARS_RESOLVED" \
+            --tfvars-label "$TFVARS_PATH"
+
+      # 6. Install GitHub Copilot CLI (requires a current Node.js LTS)
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
       - name: Install GitHub Copilot CLI
         run: npm install -g @github/copilot
 
-      # 6. Generate AI summary
-      - name: Generate AI Summary
+      # 7. Generate the AI executive summary as a standalone HTML report
+      - name: Generate AI Summary (HTML)
+        continue-on-error: true
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
-          copilot -p "Read target-repo/iac-deprecation-report.json and .github/tools/iac-scanner/prompts/ai_summary_prompt.md. Follow the prompt instructions and generate target-repo/iac-ai-summary.md. Do not modify any other files." -s --allow-tool='write(target-repo/iac-ai-summary.md)'
+          copilot -p "Read target-repo/iac-deprecation-report.json and .github/tools/iac-scanner/prompt/ai_summary_prompt.md. Follow the prompt instructions exactly and generate target-repo/iac-ai-summary.html. Do not modify any other files." -s --allow-tool='write(target-repo/iac-ai-summary.html)'
+          if [ ! -s target-repo/iac-ai-summary.html ]; then
+            echo "::warning::AI summary was not generated"
+          fi
 
-      # 7. Upload all reports
+      # 8. Upload all reports
       - name: Upload scan reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: iac-deprecation-reports
           path: |
             target-repo/iac-deprecation-report.html
+            target-repo/iac-ai-summary.html
             target-repo/iac-deprecation-report.json
             target-repo/deprecation-report.json
-            target-repo/iac-ai-summary.md
           if-no-files-found: warn
           retention-days: 30
