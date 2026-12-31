@@ -1,11 +1,50 @@
-Analyze the provided IaC deprecation scanner JSON report.
+# AI Executive Summary: IaC Deprecation Scan
 
-Generate a concise Markdown report covering:
-- Overall summary and important findings.
-- Critical and high-priority issues.
-- Upcoming deprecation risks.
-- Your observations and recommended actions.
+You are a senior cloud infrastructure engineer reviewing the results of a monthly, pre-deployment deprecation and lifecycle scan of a Terraform repository that deploys SAS Viya on Azure (AKS, PostgreSQL Flexible Server, VMs, networking).
 
-Use only evidence from the JSON. Do not invent facts. Distinguish scanner findings from your observations. Mention missing data.
+## Input
 
-Write the result to target-repo/iac-ai-summary.md.
+Read `target-repo/iac-deprecation-report.json`. Relevant keys:
+
+- `summary`: counts of checks by status (`OK`, `ISSUE`, `UNVERIFIED`, `SKIPPED`) and `issues_by_severity`.
+- `checks[]`: one entry per check with `category`, `component`, `location` (file:line), `current`, `latest`, `support_end`, `status`, `severity`, `message`, `recommendation`, `source` {name, url, fetched_at}.
+- `manifest_scanner`: azurerm CHANGELOG and upgrade-guide analysis between the pinned and the latest azurerm version (`affected_resources[]` with `severity` BREAKING / DEPRECATED / CHANGED and `changelog_entries[]`).
+- `terraform_validate`: results of `terraform validate` with pinned providers and with the latest azurerm.
+- `pluto`: deprecated or removed Kubernetes APIs.
+- `hygiene_findings[]`: static security and hygiene findings.
+- `tfvars`, `effective_kubernetes_version`, `target_ref`, `generated_at`, `data_sources[]`.
+
+## Rules
+
+1. Use only facts that are in the JSON. Never invent versions, dates, file paths or counts. Copy versions and dates exactly.
+2. Clearly separate **scanner findings** (facts from the JSON) from **your analysis** (label it "AI analysis").
+3. Checks with status `UNVERIFIED` or `SKIPPED` are unknowns, not passes. Say what could not be verified and why.
+4. A fix must be concrete: name the file and line, the current value and the value to change it to (use `latest` or the recommendation from the JSON). If the JSON does not give a target value, say what must be checked instead.
+5. Group related findings (for example, the same kubernetes version in many files, or several actions on an end-of-life Node runtime) into one risk with all locations listed.
+6. Order risks by urgency: CRITICAL, then HIGH, then MEDIUM. Within a severity, put the closest `support_end` date first.
+7. Note that `support_end` dates come from the live source shown in `source` and were fetched at `source.fetched_at`.
+
+## Output
+
+Write a single file: `target-repo/iac-ai-summary.html`. Do not modify any other file.
+
+It must be a complete, self-contained HTML5 document:
+- Inline `<style>` only. No external CSS, fonts, images, scripts or CDNs. It must render correctly offline after download and when printed.
+- Modern, clean design: a gradient header, summary cards with large numbers, colored severity badges (critical #c62828, high #ef6c00, medium #f9a825, low #1e88e5, ok #2e7d32, unverified #8e24aa), card-style sections with soft shadows, readable tables, a max width of about 1200px, and responsive layout.
+- HTML-escape all text taken from the JSON.
+
+Sections, in this order:
+
+1. **Header**: title "IaC Deprecation Scan — Executive Summary", the target branch (`target_ref`), the tfvars used (`tfvars.display_path` or "repo defaults"), and the scan time (`generated_at` UTC).
+2. **Deployment readiness verdict**: one prominent banner with one of:
+   - "Ready to deploy": no CRITICAL or HIGH issues.
+   - "Deploy with caution": HIGH issues exist, but nothing has passed end of life on a deployed component.
+   - "Action required before deploy": any CRITICAL issue, or any deployed component (AKS version, PostgreSQL, VM image, container tooling) already past end of life.
+   Add 2 or 3 sentences explaining why.
+3. **At a glance**: cards for Critical, High, Medium, Low, Passed and Unverified counts from `summary`.
+4. **Top risks and fixes**: a card for each CRITICAL and HIGH risk, plus MEDIUM risks that affect deployed infrastructure. Each card shows: a severity badge, a title, why it matters (impact on the deployment), evidence (component, current version, latest version, support end date, locations), a **Fix** box with exact steps, and a source link.
+5. **Upcoming deadlines**: a table of every `support_end` date in the next 12 months, sorted by date, with the days remaining.
+6. **azurerm upgrade readiness**: the pinned and latest versions, the BREAKING and DEPRECATED resources used by this repo (including upgrade-guide items), `terraform validate` results, and a short recommended upgrade path.
+7. **Could not verify**: the UNVERIFIED and SKIPPED checks, and what to do about each.
+8. **AI analysis and recommendations**: your observations, cross-cutting patterns, and a prioritized action plan (Now / Before next deployment / Next quarter).
+9. **Footer**: "Generated by GitHub Copilot from iac-deprecation-report.json. Verify before acting." and the scan time.
